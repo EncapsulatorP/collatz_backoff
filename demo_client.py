@@ -11,7 +11,6 @@ import urllib.error
 from collatz_backoff import (
     BackoffConfig,
     CollatzBackoff,
-    collatz_seeded_backoff_seconds,
     statefulset_ordinal,
     env_int,
     env_float,
@@ -62,13 +61,11 @@ def main() -> int:
         rng_offset = None
         if hybrid_prob > 0.0 and rng.random() < hybrid_prob:
             offset = rng.randrange(cfg.slots_M)
-            base = cfg.base_seconds * (2 ** k)
-            jitter = (offset * cfg.slot_ms) / 1000.0
-            wait = min(cfg.cap_seconds, base + jitter)
+            wait = backoff.wait_micros_for_slot(offset, k) / 1_000_000.0
             mode = "rng"
             rng_offset = offset
         else:
-            wait = collatz_seeded_backoff_seconds(node_id, k, cfg)
+            wait = backoff.wait_seconds(node_id, k)
             mode = "det"
 
         # Print enough info to compare pods
@@ -77,8 +74,7 @@ def main() -> int:
         else:
             mode_note = "rng_offset=-"
         print(
-            f"[retry] pod={pod_name} id={node_id} k={k} mode={mode} {mode_note} wait={wait:.4f}s "
-            f"(base={cfg.base_seconds*(2**k):.4f}s + jitter)",
+            f"[retry] pod={pod_name} id={node_id} k={k} mode={mode} {mode_note} wait={wait:.6f}s",
             flush=True,
         )
 

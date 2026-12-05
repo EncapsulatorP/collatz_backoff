@@ -28,6 +28,13 @@ An affine map `f(x) = (a * x + b) mod M` is a bijection iff `gcd(a, M) = 1`.
 For power-of-two M, any odd `a` is invertible. This implementation forces `a_k` odd
 and falls back to `a_k = 1` if `gcd(a_k, M) != 1`.
 
+The sleep cap applies to the whole retry window. Near the cap the window stops
+moving later, so the assigned slots keep their spacing. If the cap is shorter
+than the configured window, the scheduler spreads the slots across the available
+microseconds. Distinct slots give distinct scheduled waits when the cap contains
+at least `M` integer timestamps, counting zero. Actual wake-up times also depend
+on the operating system timer.
+
 ## Simple intuition (minimal math)
 
 Think of M slots in a ring. For a fixed retry step, we pick two numbers `a` and `b`:
@@ -43,8 +50,7 @@ values per step.
 - If `replicas > M`, collisions are guaranteed by the pigeonhole principle.
 - Deterministic schedules are predictable; for adversarial environments, consider
   a hybrid mode with RNG jitter or per-deploy seed rotation.
-- Python integers do not overflow, but large `k` increases compute and wait times;
-  the cap limits this.
+- The cap bounds scheduled waits. Computing the Collatz iterate still takes time proportional to the retry index.
 
 ## Python usage
 
@@ -117,8 +123,8 @@ python scripts/benchmark_jitter.py --mode hybrid --hybrid-prob 0.1
 ## Tests
 
 ```bash
-python -m pip install -r requirements-dev.txt
-pytest -q
+python -m pip install -e . -r requirements-dev.txt
+python -m pytest -q
 ```
 
 ## License
