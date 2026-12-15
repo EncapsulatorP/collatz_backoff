@@ -145,14 +145,26 @@ class CollatzBackoff:
         a, b = self.affine_params(retry_k)
         return (a * int(node_id) + b) % M
 
+    def wait_micros_for_slot(self, slot: int, retry_k: int) -> int:
+        """Place one slot in the retry window without exceeding the sleep cap."""
+        last_slot = self.cfg.slots_M - 1
+        if not 0 <= slot <= last_slot:
+            raise ValueError("slot must be in [0, slots_M)")
+        cap_us = int(self.cfg.cap_seconds * 1_000_000)
+        window_us = min(last_slot * self.cfg.slot_ms * 1000, cap_us)
+        # Keep the whole window below the cap. A tight cap spreads the slots
+        # over the available integer microseconds, including both endpoints.
+        jitter_us = int(slot * window_us // last_slot)
+        try:
+            base = math.ldexp(self.cfg.base_seconds, retry_k)
+        except OverflowError:
+            base = self.cfg.cap_seconds
+        base_us = round(min(base, self.cfg.cap_seconds) * 1_000_000)
+        return min(base_us, cap_us - window_us) + jitter_us
+
     def wait_micros(self, node_id: int, retry_k: int) -> int:
-        """
-        Integer wait time in microseconds (avoids float equality issues).
-        """
-        base_us = int(round(self.cfg.base_seconds * (2 ** retry_k) * 1_000_000))
-        jitter_us = int(self.offset_slot(node_id, retry_k) * self.cfg.slot_ms * 1000)
-        cap_us = int(round(self.cfg.cap_seconds * 1_000_000))
-        return min(cap_us, base_us + jitter_us)
+        """Return the deterministic wait in integer microseconds."""
+        return self.wait_micros_for_slot(self.offset_slot(node_id, retry_k), retry_k)
 
     def wait_seconds(self, node_id: int, retry_k: int) -> float:
         """Float wait time in seconds."""
